@@ -10,12 +10,3 @@ Tick: log the things you do now and then — washing your hair, charging the sco
 - Tags are free text; the row of chips at the top filters by them.
 
 Data lives in the plugin's own `nt.storage`, one key per item (`t:<id>`), with `dates` as `YYYY-MM-DD`, newest first.
-
-## Develop
-
-```sh
-npm install
-npx vite         # http://127.0.0.1:5180/preview.html with fake data
-npm run build    # dist/plugin.zip
-npm run check -- --strict
-```

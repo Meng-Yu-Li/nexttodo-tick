@@ -13,17 +13,3 @@
 - 归类用「分类」这一个词，可以自由写，也可以点已有的。列表顶上会按分类出一排筛选。
 
 数据存在插件自己的 `nt.storage` 里，一条一个键 `t:<id>`，`dates` 里是从近到远排的 `YYYY-MM-DD`。
-
-## 开发
-
-```sh
-npm install
-npm run dev      # 开发者模式的热更新，见 docs 的“开发插件”
-npx vite         # 打开 http://127.0.0.1:5180/preview.html 用假数据看界面
-npm run build    # 打出 dist/plugin.zip
-npm run check -- --strict
-```
-
-- `src/core.ts`：记录本身、日期键、天数差、统计、某月的打卡集合、读写。
-- `src/main.ts`：列表、详情（含日历）、添加/编辑。
-- `src/style.css`：全部走 `--nt-*` 变量，四套主题和深色都跟着变。
