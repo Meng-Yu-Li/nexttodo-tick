@@ -1,0 +1,21 @@
+{
+  "name": { "zh": "记一记", "en": "Tick" },
+  "description": {
+    "zh": "洗头、充电、浇花这种常做的事，点一下就记下今天做过，顺便看到上次是多久前，翻日历就知道哪天做过",
+    "en": "Log the things you do now and then, see how long since the last time, and check the calendar for the days you did"
+  },
+  "author": { "name": "豆包" },
+  "version": "1.1.1",
+  "api": "1.0",
+  "categories": ["view"],
+  "icon": "icon.svg",
+  "screens": ["phone", "computer"],
+  "pages": [
+    {
+      "id": "tick",
+      "title": { "zh": "记一记", "en": "Tick" },
+      "icon": "icon.svg",
+      "file": "index.html"
+    }
+  ]
+}
