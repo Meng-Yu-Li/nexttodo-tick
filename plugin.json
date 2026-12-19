@@ -4,18 +4,23 @@
     "en": "Tick"
   },
   "description": {
-    "zh": "记录洗头、充电、浇花等常做的事，点一下记下今天，就能看到距上次多久",
+    "zh": "洗头、充电、浇花这类常做的事，点一下记下今天，就能看到距上次多久",
     "en": "Log the things you do now and then, see how long since the last time, and check the calendar for the days you did"
   },
   "author": {
     "name": "Meng-Yu-Li"
   },
-  "version": "1.1.2",
-  "api": "1.0",
+  "version": "1.3.0",
+  "api": "1.3",
   "categories": [
     "view"
   ],
   "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/list.png",
+    "screenshots/detail.png",
+    "screenshots/edit.png"
+  ],
   "screens": [
     "phone",
     "computer"
