@@ -1,12 +1,14 @@
-Tick: log the things you do now and then — washing your hair, charging the scooter, watering plants. One tap marks today, the list tells you how long since last time, and the calendar shows which days you did it.
+# Tick
 
-## Use
+[简体中文](README.md)
 
-- The big "Add" button goes straight to the form: name, note, tag — the last two are optional.
-- The round button on each row marks today; tap it again to undo today.
-- The second line is the last logged date ("Last 2026-12-15"); the text next to it is how long ago: today / yesterday / 4 d ago, with a real date once it is over a month (and a year when it differs).
-- Forgot to log a day? "Log another day" picks one; on the calendar, tapping an empty day adds it and tapping a filled day removes it.
-- Open an item for the gap since last time, the total count, the average interval, a month calendar with the days you did it filled in, and the last 8 entries.
-- Tags are free text; the row of chips at the top filters by them.
+Log everyday activities like washing your hair, charging your scooter or watering plants. See at a glance how long it’s been since the last time.
 
-Data lives in the plugin's own `nt.storage`, one key per item (`t:<id>`), with `dates` as `YYYY-MM-DD`, newest first.
+## How to use
+
+1. Open **Tick** in NextTodo’s plugin list and tap **Add** below the list. Enter a name. A note and tag are optional. Type a new tag or pick an existing one.
+2. Tap the round button beside an item to log today. Tap again to undo. The list shows the last date and how long ago it was. Use the tags at the top to filter the list.
+3. Open an item to see the total count, average interval, monthly calendar and last eight entries. Filled dates are days you logged.
+4. Missed a day? Tap **Log another day** or go to the right month and tap an empty date. Tap a filled date to remove that entry.
+
+Records stay in the plugin’s own storage. No additional permissions are required.

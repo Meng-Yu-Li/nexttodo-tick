@@ -23,7 +23,7 @@ jobs:
           node-version: 22
       - name: The tag is plugin.json's version
         run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./plugin.json").version')"
-      - run: zip -r plugin.zip . -x '.git/*' '.github/*' '.vscode/*' '.gitignore' 'LICENSE' 'plugin.zip'
+      - run: zip -MM plugin.zip plugin.json icon.svg index.html screenshots/*.png README.md README.en.md
       - run: npx --yes @nexttodo/plugin@latest check --strict plugin.zip
       - run: gh release create "$GITHUB_REF_NAME" plugin.zip --verify-tag --notes-from-tag
         env:
