@@ -4,6 +4,7 @@ import {
   createLoggedItem,
   normalize,
   ordered,
+  reorderItems,
   readItems,
   saveItem,
   setDay,
@@ -53,6 +54,14 @@ test('local calendar days, clean up duplicate and invalid stored dates', () => {
   assert.deepEqual(stats(saved), { count: 3, average: 3.5 })
   assert.equal(stats({ dates: [] }).average, null)
   assert.equal(ordered([{ ...item, dates: [], id: 'b' }, item])[0].id, 'a')
+  assert.deepEqual(
+    ordered([
+      { ...item, id: 'a', order: 2 },
+      { ...item, id: 'b', order: 0 },
+      { ...item, id: 'c' },
+    ]).map((row) => row.id),
+    ['b', 'a', 'c'],
+  )
 })
 test('only reads t: keys and merges new activity on edit', async () => {
   data.set('t:a', item)
@@ -123,6 +132,22 @@ test('shortcut finds tags, distinguishes already logged items and prevents dupli
   )
   assert.equal(shortcutRows([walk], 'new', today(), false).canCreate, true)
   assert.equal(shortcutRows([walk], '', today(), false).rows[0].done, true)
+})
+
+test('manual order persists and new items append after it', async () => {
+  data.clear()
+  data.set('t:a', { ...item, id: 'a', order: 0 })
+  data.set('t:b', { ...item, id: 'b', title: '充电', order: 1 })
+  await reorderItems(['b', 'a'])
+  assert.equal(data.get('t:a').order, 1)
+  assert.equal(data.get('t:b').order, 0)
+  nt.id = () => 'c'
+  await createLoggedItem('扫地')
+  assert.equal(data.get('t:c').order, 2)
+  assert.deepEqual(
+    ordered(await readItems()).map((row) => row.id),
+    ['b', 'a', 'c'],
+  )
 })
 
 test('card has separate detail, shortcut and one-tap targets only where allowed', () => {

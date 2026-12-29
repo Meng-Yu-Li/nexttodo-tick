@@ -109,6 +109,60 @@ nt-chip {
   width: 168px;
   min-height: 48px;
 }
+.sort-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-inline: var(--edge);
+}
+.sort-hint {
+  color: var(--nt-text-variant);
+  font-size: 0.86em;
+  line-height: 1.4;
+}
+.sortable-row {
+  touch-action: pan-y;
+  user-select: none;
+}
+.sortable-row.is-dragging {
+  opacity: 0.28;
+}
+.sortable-row.drop-target {
+  outline: 2px solid var(--nt-primary);
+  outline-offset: -2px;
+  background: var(--nt-primary-container);
+}
+.drag-handle {
+  flex: none;
+  margin-inline-end: 8px;
+  color: var(--nt-text-variant);
+  font-size: 1.35em;
+  line-height: 1;
+}
+.order-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.order-button {
+  color: var(--nt-primary);
+  font-size: 1.2em;
+}
+html.tick-dragging,
+html.tick-dragging body {
+  overscroll-behavior: none;
+}
+.tick-drag-ghost {
+  position: fixed;
+  z-index: 10000;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  opacity: 0.96;
+  box-shadow: var(--nt-shadow, none);
+  transform-origin: 0 0;
+}
 .big {
   display: flex;
   flex-direction: column;

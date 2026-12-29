@@ -1,5 +1,5 @@
 import { dateKey, escape, pad, today, tr, watchPage, zh } from './common.js'
-import { ordered, readItems, saveItem, setDay, since, stats } from './model.js'
+import { ordered, readItems, reorderItems, saveItem, setDay, since, stats } from './model.js'
 import {
   app,
   back,
@@ -26,6 +26,9 @@ let screen = { name: 'list' }
 let tag = ''
 let itemLink = nt.context.item
 let loaded = false
+let sorting = false
+let drag = null
+let suppressClick = false
 const tags = () => [...new Set(items.map((item) => item.tag).filter(Boolean))]
 const dateText = (key) => {
   if (!zh()) return key
@@ -76,7 +79,170 @@ function mark(item, day, wanted) {
   )
 }
 
+function applyLocalOrder(sequence) {
+  const positions = new Map(sequence.map((item, index) => [item.id, index]))
+  items = items.map((item) =>
+    positions.has(item.id) ? { ...item, order: positions.get(item.id) } : item,
+  )
+  list()
+}
+
+function moveLocal(id, delta) {
+  const sequence = ordered(items)
+  const from = sequence.findIndex((item) => item.id === id)
+  const to = from + delta
+  if (from < 0 || to < 0 || to >= sequence.length) return
+  const [moved] = sequence.splice(from, 1)
+  sequence.splice(to, 0, moved)
+  applyLocalOrder(sequence)
+}
+
+async function finishSorting(ids) {
+  let wrote = false
+  await commit(
+    async () => {
+      wrote = await reorderItems(ids)
+    },
+    async () => {
+      sorting = false
+      await changed()
+      await nt.ui.toast(wrote ? tr('顺序已保存', 'Order saved') : tr('顺序没有变化', 'Order unchanged'))
+    },
+  )
+}
+
+function sortRows() {
+  return [...app.querySelectorAll('[data-sort-id]')]
+}
+
+function insertionIndex(y, id) {
+  let index = 0
+  for (const row of sortRows()) {
+    if (row.dataset.sortId === id) continue
+    const rect = row.getBoundingClientRect()
+    if (y < rect.top + rect.height / 2) return index
+    index++
+  }
+  return index
+}
+
+function markDrop(index, id) {
+  const rows = sortRows().filter((row) => row.dataset.sortId !== id)
+  for (const [rowIndex, row] of rows.entries()) row.classList.toggle('drop-target', rowIndex === index)
+}
+
+function clearDrag() {
+  if (drag?.timer !== null) window.clearTimeout(drag.timer)
+  document.documentElement.classList.remove('tick-dragging')
+  document.removeEventListener('touchmove', preventTouch)
+  for (const row of sortRows()) row.classList.remove('is-dragging', 'drop-target')
+  drag?.ghost?.remove()
+  drag = null
+}
+
+function preventTouch(event) {
+  if (drag?.active && event.cancelable) event.preventDefault()
+}
+
+function startDrag() {
+  if (!drag) return
+  const rect = drag.row.getBoundingClientRect()
+  const ghost = drag.row.cloneNode(true)
+  ghost.classList.add('tick-drag-ghost')
+  ghost.removeAttribute('data-id')
+  ghost.removeAttribute('data-sort-id')
+  ghost.style.width = `${rect.width}px`
+  ghost.style.height = `${rect.height}px`
+  document.body.appendChild(ghost)
+  drag.ghost = ghost
+  drag.grabX = drag.lastX - rect.left
+  drag.grabY = drag.lastY - rect.top
+  drag.active = true
+  drag.row.classList.add('is-dragging')
+  document.documentElement.classList.add('tick-dragging')
+  document.addEventListener('touchmove', preventTouch, { passive: false })
+  moveGhost()
+}
+
+function moveGhost() {
+  if (!drag?.ghost) return
+  drag.ghost.style.transform = `translate3d(${drag.lastX - drag.grabX}px, ${drag.lastY - drag.grabY}px) scale(1.02)`
+  drag.targetIndex = insertionIndex(drag.lastY, drag.id)
+  markDrop(drag.targetIndex, drag.id)
+}
+
+function endDrag(commitMove) {
+  if (!drag) return
+  const current = drag
+  clearDrag()
+  if (!current.active) return
+  suppressClick = true
+  window.setTimeout(() => {
+    suppressClick = false
+  }, 400)
+  if (!commitMove) return
+  const sequence = ordered(items)
+  const from = sequence.findIndex((item) => item.id === current.id)
+  if (from < 0 || current.targetIndex === undefined) return
+  const [moved] = sequence.splice(from, 1)
+  sequence.splice(Math.max(0, Math.min(current.targetIndex, sequence.length)), 0, moved)
+  applyLocalOrder(sequence)
+}
+
+function bindSortDrag() {
+  app.addEventListener('pointerdown', (event) => {
+    if (!sorting || event.button !== 0 || event.target.closest('button')) return
+    const row = event.target.closest('[data-sort-id]')
+    if (!row) return
+    drag = {
+      id: row.dataset.sortId,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      row,
+      timer: null,
+      active: false,
+      ghost: null,
+      grabX: 0,
+      grabY: 0,
+      targetIndex: undefined,
+    }
+    if (event.pointerType === 'mouse') return
+    drag.timer = window.setTimeout(() => {
+      if (drag && !drag.active) startDrag()
+    }, 260)
+  })
+  window.addEventListener(
+    'pointermove',
+    (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return
+      drag.lastX = event.clientX
+      drag.lastY = event.clientY
+      if (!drag.active) {
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= 9) return
+        if (event.pointerType === 'mouse') startDrag()
+        else {
+          clearDrag()
+          return
+        }
+      }
+      event.preventDefault()
+      moveGhost()
+    },
+    { passive: false },
+  )
+  window.addEventListener('pointerup', (event) => {
+    if (drag && event.pointerId === drag.pointerId) endDrag(true)
+  })
+  window.addEventListener('pointercancel', (event) => {
+    if (drag && event.pointerId === drag.pointerId) endDrag(false)
+  })
+}
+
 function list() {
+  if (drag) clearDrag()
   if (!tags().includes(tag)) tag = ''
   const day = today()
   const visible = ordered(items.filter((item) => !tag || tag === item.tag))
@@ -92,28 +258,59 @@ function list() {
         .filter(Boolean)
         .join(' · ')
       const label = done ? tr('撤销今天', 'Undo today') : tr('记下今天', 'Log today')
-      return `<nt-row clickable data-id="${escape(item.id)}">
-      <span class="title">${escape(item.title)}</span>
+      const end = sorting
+        ? `<span class="order-actions">
+          <button class="square order-button" data-move="-1" aria-label="${tr('上移', 'Move up')} · ${escape(item.title)}">↑</button>
+          <button class="square order-button" data-move="1" aria-label="${tr('下移', 'Move down')} · ${escape(item.title)}">↓</button>
+        </span>`
+        : `<button data-mark="${escape(item.id)}" class="check square" aria-pressed="${done}" aria-label="${label} · ${escape(item.title)}">${done ? '✓' : '+'}</button>`
+      return `<nt-row ${sorting ? '' : 'clickable'} data-id="${escape(item.id)}" data-sort-id="${escape(item.id)}" class="${sorting ? 'sortable-row' : ''}">
+      ${sorting ? '<span class="drag-handle" aria-hidden="true">☷</span>' : ''}<span class="title">${escape(item.title)}</span>
       <span slot="sub" class="sub">${escape(caption)}</span>
       <div slot="end" class="end">
         ${last ? `<nt-badge color="${done ? 'primary' : 'neutral'}">${since(last, day, zh())}</nt-badge>` : ''}
-        <button data-mark="${escape(item.id)}" class="check square" aria-pressed="${done}" aria-label="${label} · ${escape(item.title)}">${done ? '✓' : '+'}</button>
+        ${end}
       </div></nt-row>`
     })
     .join('')
-  app.innerHTML = `${tags().length ? `<div class="chips">${chips}</div>` : ''}
-    ${listBody(content, tr('洗头、充电、浇花……先加一件常做的事', 'Add something you do now and then'))}`
+  const sortBar =
+    !tag && visible.length
+      ? `<div class="sort-bar">${sorting ? `<span class="sort-hint">${tr('长按事项拖动，也可以点箭头调整顺序', 'Long-press and drag, or use the arrows to reorder')}</span>` : ''}${button('reorder', sorting ? tr('完成排序', 'Done') : tr('调整顺序', 'Reorder'), 'tonal')}</div>`
+      : ''
+  const body = sorting
+    ? `<nt-card>${content}</nt-card>`
+    : listBody(content, tr('洗头、充电、浇花……先加一件常做的事', 'Add something you do now and then'))
+  app.innerHTML = `${tags().length ? `<div class="chips">${chips}</div>` : ''}${sortBar}${body}`
   click('nt-chip', (el) => {
+    sorting = false
     tag = el.dataset.value
     list()
   })
-  click('[data-id]', (el) => detail(el.dataset.id))
+  click('[data-id]', (el, e) => {
+    if (suppressClick) {
+      e.preventDefault()
+      return
+    }
+    if (!sorting) detail(el.dataset.id)
+  })
+  click('[data-move]', (el, e) => {
+    e.stopPropagation()
+    moveLocal(el.closest('[data-sort-id]').dataset.sortId, Number(el.dataset.move))
+  })
   click('[data-mark]', (el, e) => {
     e.stopPropagation()
     const item = visible.find((r) => r.id === el.dataset.mark)
     if (item) void mark(item, day, !item.dates.includes(day))
   })
   click('#add', () => edit())
+  click('#reorder', () => {
+    if (!sorting) {
+      sorting = true
+      list()
+      return
+    }
+    void finishSorting(visible.map((item) => item.id))
+  })
 }
 
 function calendar(item, day) {
@@ -244,6 +441,7 @@ function openLink() {
   if (itemLink && items.some((item) => item.id === itemLink)) detail(itemLink)
   else go()
 }
+bindSortDrag()
 nt.on('context', () => {
   if (!loaded) return
   if (itemLink !== nt.context.item) {
