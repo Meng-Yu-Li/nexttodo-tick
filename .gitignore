@@ -1,2 +1,4 @@
 .vscode/
 plugin.zip
+node_modules/
+dist/

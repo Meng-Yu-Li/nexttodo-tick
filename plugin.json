@@ -10,8 +10,8 @@
   "author": {
     "name": "Meng-Yu-Li"
   },
-  "version": "1.3.0",
-  "api": "1.3",
+  "version": "1.4.2",
+  "api": "1.10",
   "categories": [
     "view"
   ],
@@ -34,6 +34,22 @@
       },
       "icon": "icon.svg",
       "file": "index.html"
+    }
+  ],
+  "cards": {
+    "css": "cards.css"
+  },
+  "background": "background.html",
+  "settings": "settings.html",
+  "shortcuts": [
+    {
+      "id": "log",
+      "title": {
+        "zh": "记下今天",
+        "en": "Log today"
+      },
+      "icon": "icon.svg",
+      "file": "shortcut.html"
     }
   ]
 }

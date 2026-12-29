@@ -1,0 +1,158 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--nt-text);
+  font: var(--nt-font-size)/var(--nt-line-height) var(--nt-font);
+}
+#app {
+  --edge: max(var(--nt-card-margin), 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 656px;
+  margin: auto;
+  padding: 6px 0 28px;
+}
+#app[aria-busy] {
+  pointer-events: none;
+  opacity: 0.76;
+}
+.chips,
+.tags,
+.actions,
+.field,
+.hint,
+.stack {
+  margin-inline: var(--edge);
+}
+.chips,
+.tags {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+}
+.chips {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tags {
+  flex-wrap: wrap;
+}
+nt-chip {
+  flex: none;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.title,
+.sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.title {
+  font-weight: 600;
+}
+.label,
+.hint,
+.field,
+.sub,
+.muted {
+  color: var(--nt-text-variant);
+}
+.hint,
+.field,
+.sub {
+  font-size: 0.86em;
+}
+.hint {
+  line-height: 1.55;
+}
+.value {
+  overflow-wrap: anywhere;
+  text-align: end;
+  white-space: normal;
+}
+.field,
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.field input {
+  font-size: 1.15em;
+  width: 100%;
+  min-height: 44px;
+}
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.actions nt-button,
+.stack nt-button {
+  display: grid;
+  min-height: 46px;
+}
+.add-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 14px 0;
+}
+.add-wrap nt-button {
+  display: grid;
+  width: 168px;
+  min-height: 48px;
+}
+.big {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px var(--edge);
+  text-align: center;
+}
+.big strong {
+  font-size: clamp(2em, 12vw, 3.4em);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+.big .muted {
+  font-size: 0.9em;
+}
+button {
+  font: inherit;
+  color: var(--nt-text);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--nt-radius-button);
+}
+button:active:not(:disabled) {
+  background: var(--nt-press);
+}
+button:focus-visible {
+  outline: 2px solid var(--nt-primary);
+  outline-offset: -2px;
+}
+button:disabled {
+  cursor: default;
+}
+.link {
+  color: var(--nt-primary);
+  min-height: 44px;
+}
+.square {
+  min-width: 44px;
+  display: grid;
+  place-items: center;
+}

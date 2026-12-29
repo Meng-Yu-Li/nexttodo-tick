@@ -1,0 +1,55 @@
+.end,
+.month {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.check {
+  border: 1.5px solid var(--nt-outline-variant);
+  border-radius: 50%;
+  font-size: 1.32em;
+}
+.check[aria-pressed='true'],
+.grid button[aria-pressed='true'] {
+  background: var(--nt-primary);
+  color: var(--nt-on-primary);
+  border-color: var(--nt-primary);
+}
+.calendar {
+  padding: 4px var(--nt-space) 12px;
+}
+.month {
+  font-weight: 600;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  text-align: center;
+}
+.grid span {
+  font-size: 0.8em;
+  color: var(--nt-text-variant);
+  padding-block: 6px;
+}
+.grid button {
+  border-radius: var(--nt-radius-small);
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
+}
+.grid button[aria-current] {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+.calendar button:disabled {
+  opacity: 0.32;
+}
+@media (max-width: 360px) {
+  .calendar {
+    padding-inline: 4px;
+  }
+  .end {
+    gap: 4px;
+  }
+}
