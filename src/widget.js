@@ -1,4 +1,4 @@
-import { escape, today } from './common.js'
+import { escape, today, validDate } from './common.js'
 import { readItems, summary, cardName, quickLog } from './model.js'
 
 export const SETTINGS = 'widget:v1'
@@ -60,12 +60,16 @@ async function update(items) {
     if (previous) await nt.cards.set(CARD, null)
     return
   }
-  const day = today()
   if (!items) return
+  let day = today()
+  const previousDay = previous?.text?.slice(0, 10)
+  if (validDate(previousDay) && previousDay > day) {
+    // A privacy change must still remove titles or logging actions immediately.
+    if (prefs.titles && prefs.quick) return
+    day = previousDay
+  }
   const card = makeCard(items, prefs, day)
   if (previous && Object.keys(card).every((key) => card[key] === previous[key])) return
-  // Do not roll an account's widget back a day from another time zone.
-  if (previous?.text.slice(0, 10) > day && prefs.titles && (!quickLog || prefs.quick)) return
   await nt.cards.set(CARD, card)
 }
 

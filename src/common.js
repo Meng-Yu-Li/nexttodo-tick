@@ -11,6 +11,12 @@ export function daysBetween(first, last) {
   return (Date.parse(last) - Date.parse(first)) / 86400000
 }
 
+export function addDays(key, days) {
+  const [y, m, d] = key.split('-').map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d) + days * 86400000)
+  return dateKey(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate())
+}
+
 export function validDate(key) {
   if (typeof key !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return false
   const d = new Date(key)

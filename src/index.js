@@ -1,5 +1,16 @@
-import { dateKey, escape, pad, today, tr, watchPage, zh } from './common.js'
-import { ordered, readItems, reorderItems, saveItem, setDay, since, stats } from './model.js'
+import { dateKey, daysBetween, escape, pad, today, tr, watchPage, zh } from './common.js'
+import {
+  estimate,
+  grouped,
+  readItems,
+  reorderItems,
+  saveItem,
+  setDay,
+  setPinned,
+  since,
+  stateOf,
+  stats,
+} from './model.js'
 import {
   app,
   back,
@@ -26,7 +37,6 @@ let screen = { name: 'list' }
 let tag = ''
 let itemLink = nt.context.item
 let loaded = false
-let sorting = false
 let drag = null
 let suppressClick = false
 const tags = () => [...new Set(items.map((item) => item.tag).filter(Boolean))]
@@ -79,45 +89,13 @@ function mark(item, day, wanted) {
   )
 }
 
-function applyLocalOrder(sequence) {
-  const positions = new Map(sequence.map((item, index) => [item.id, index]))
-  items = items.map((item) =>
-    positions.has(item.id) ? { ...item, order: positions.get(item.id) } : item,
-  )
-  list()
+function dragRows(group) {
+  return [...app.querySelectorAll(`[data-sort-id][data-group="${group}"]`)]
 }
 
-function moveLocal(id, delta) {
-  const sequence = ordered(items)
-  const from = sequence.findIndex((item) => item.id === id)
-  const to = from + delta
-  if (from < 0 || to < 0 || to >= sequence.length) return
-  const [moved] = sequence.splice(from, 1)
-  sequence.splice(to, 0, moved)
-  applyLocalOrder(sequence)
-}
-
-async function finishSorting(ids) {
-  let wrote = false
-  await commit(
-    async () => {
-      wrote = await reorderItems(ids)
-    },
-    async () => {
-      sorting = false
-      await changed()
-      await nt.ui.toast(wrote ? tr('顺序已保存', 'Order saved') : tr('顺序没有变化', 'Order unchanged'))
-    },
-  )
-}
-
-function sortRows() {
-  return [...app.querySelectorAll('[data-sort-id]')]
-}
-
-function insertionIndex(y, id) {
+function insertionIndex(y, id, group) {
   let index = 0
-  for (const row of sortRows()) {
+  for (const row of dragRows(group)) {
     if (row.dataset.sortId === id) continue
     const rect = row.getBoundingClientRect()
     if (y < rect.top + rect.height / 2) return index
@@ -126,17 +104,20 @@ function insertionIndex(y, id) {
   return index
 }
 
-function markDrop(index, id) {
-  const rows = sortRows().filter((row) => row.dataset.sortId !== id)
-  for (const [rowIndex, row] of rows.entries()) row.classList.toggle('drop-target', rowIndex === index)
+function markDrop(index, id, group) {
+  const rows = dragRows(group).filter((row) => row.dataset.sortId !== id)
+  for (const [rowIndex, row] of rows.entries()) {
+    row.classList.toggle('drop-target', index < rows.length && rowIndex === index)
+    row.classList.toggle('drop-after', index >= rows.length && rowIndex === rows.length - 1)
+  }
 }
 
 function clearDrag() {
-  if (drag?.timer !== null) window.clearTimeout(drag.timer)
+  window.clearTimeout(drag?.timer)
   document.documentElement.classList.remove('tick-dragging')
-  document.removeEventListener('touchmove', preventTouch)
-  for (const row of sortRows()) row.classList.remove('is-dragging', 'drop-target')
-  drag?.ghost?.remove()
+  for (const row of app.querySelectorAll('[data-sort-id]')) {
+    row.classList.remove('is-dragging', 'drop-target', 'drop-after')
+  }
   drag = null
 }
 
@@ -146,29 +127,30 @@ function preventTouch(event) {
 
 function startDrag() {
   if (!drag) return
-  const rect = drag.row.getBoundingClientRect()
-  const ghost = drag.row.cloneNode(true)
-  ghost.classList.add('tick-drag-ghost')
-  ghost.removeAttribute('data-id')
-  ghost.removeAttribute('data-sort-id')
-  ghost.style.width = `${rect.width}px`
-  ghost.style.height = `${rect.height}px`
-  document.body.appendChild(ghost)
-  drag.ghost = ghost
-  drag.grabX = drag.lastX - rect.left
-  drag.grabY = drag.lastY - rect.top
   drag.active = true
   drag.row.classList.add('is-dragging')
   document.documentElement.classList.add('tick-dragging')
-  document.addEventListener('touchmove', preventTouch, { passive: false })
-  moveGhost()
 }
 
-function moveGhost() {
-  if (!drag?.ghost) return
-  drag.ghost.style.transform = `translate3d(${drag.lastX - drag.grabX}px, ${drag.lastY - drag.grabY}px) scale(1.02)`
-  drag.targetIndex = insertionIndex(drag.lastY, drag.id)
-  markDrop(drag.targetIndex, drag.id)
+function updateDrop() {
+  if (!drag?.active) return
+  drag.targetIndex = insertionIndex(drag.lastY, drag.id, drag.group)
+  markDrop(drag.targetIndex === drag.from ? -1 : drag.targetIndex, drag.id, drag.group)
+}
+
+async function persistOrder(ids, from, to) {
+  if (from === to) return
+  let wrote = false
+  await commit(
+    async () => {
+      wrote = await reorderItems(ids, from, to, tag)
+    },
+    async () => {
+      if (wrote) await changed()
+      else await refresh()
+      await nt.ui.toast(wrote ? tr('顺序已保存', 'Order saved') : tr('列表已变化，请重试', 'List changed. Try again.'))
+    },
+  )
 }
 
 function endDrag(commitMove) {
@@ -177,36 +159,38 @@ function endDrag(commitMove) {
   clearDrag()
   if (!current.active) return
   suppressClick = true
-  window.setTimeout(() => {
-    suppressClick = false
-  }, 400)
-  if (!commitMove) return
-  const sequence = ordered(items)
-  const from = sequence.findIndex((item) => item.id === current.id)
-  if (from < 0 || current.targetIndex === undefined) return
-  const [moved] = sequence.splice(from, 1)
-  sequence.splice(Math.max(0, Math.min(current.targetIndex, sequence.length)), 0, moved)
-  applyLocalOrder(sequence)
+  if (commitMove && current.targetIndex !== undefined)
+    void persistOrder(current.ids, current.from, current.targetIndex)
 }
 
 function bindSortDrag() {
+  // Register before the gesture starts. A quick swipe still scrolls normally.
+  app.addEventListener('touchmove', preventTouch, { passive: false })
+  app.addEventListener('contextmenu', (event) => {
+    if (drag && drag.row.contains(event.target) && drag.timer !== null) event.preventDefault()
+  })
+  window.addEventListener('blur', () => endDrag(false))
   app.addEventListener('pointerdown', (event) => {
-    if (!sorting || event.button !== 0 || event.target.closest('button')) return
+    if (drag) endDrag(false)
+    if (!event.isPrimary || event.button !== 0) return
+    suppressClick = false
+    if (event.target.closest('button')) return
     const row = event.target.closest('[data-sort-id]')
-    if (!row) return
+    if (!row || !row.dataset.group) return
+    const rows = dragRows(row.dataset.group)
+    if (rows.length < 2) return
     drag = {
+      ids: rows.map((el) => el.dataset.sortId),
+      from: rows.indexOf(row),
       id: row.dataset.sortId,
+      group: row.dataset.group,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      lastX: event.clientX,
       lastY: event.clientY,
       row,
       timer: null,
       active: false,
-      ghost: null,
-      grabX: 0,
-      grabY: 0,
       targetIndex: undefined,
     }
     if (event.pointerType === 'mouse') return
@@ -218,7 +202,6 @@ function bindSortDrag() {
     'pointermove',
     (event) => {
       if (!drag || event.pointerId !== drag.pointerId) return
-      drag.lastX = event.clientX
       drag.lastY = event.clientY
       if (!drag.active) {
         if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= 9) return
@@ -229,7 +212,7 @@ function bindSortDrag() {
         }
       }
       event.preventDefault()
-      moveGhost()
+      updateDrop()
     },
     { passive: false },
   )
@@ -241,76 +224,76 @@ function bindSortDrag() {
   })
 }
 
+const groupLabel = (name) =>
+  ({
+    pinned: tr('已置顶', 'Pinned'),
+    log: tr('仅记录', 'Log only'),
+    done: tr('已完成', 'Done today'),
+  })[name]
+
+function rowHtml(item, day, group) {
+  const last = item.dates[0]
+  const done = item.dates.includes(day)
+  const caption = [
+    item.tag,
+    last ? tr('上次 ', 'Last ') + dateText(last) : tr('还没记过', 'Not yet'),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const label = done ? tr('撤销今天', 'Undo today') : tr('记下今天', 'Log today')
+  return `<nt-row clickable data-id="${escape(item.id)}" data-sort-id="${escape(item.id)}" data-group="${group}" class="sortable-row">
+      <span class="title">${escape(item.title)}</span>
+      <span slot="sub" class="sub">${escape(caption)}</span>
+      <div slot="end" class="end">
+        ${last ? `<nt-badge color="${done ? 'primary' : 'neutral'}">${since(last, day, zh())}</nt-badge>` : ''}
+        <button data-mark="${escape(item.id)}" class="check square" aria-pressed="${done}" aria-label="${label} · ${escape(item.title)}">${done ? '✓' : '+'}</button>
+      </div></nt-row>`
+}
+
 function list() {
   if (drag) clearDrag()
   if (!tags().includes(tag)) tag = ''
   const day = today()
-  const visible = ordered(items.filter((item) => !tag || tag === item.tag))
+  const visible = items.filter((item) => !tag || tag === item.tag)
   const chips = ['', ...tags()].map((t) => chip(t, t || tr('所有', 'All'), tag === t)).join('')
-  const content = visible
-    .map((item) => {
-      const last = item.dates[0]
-      const done = item.dates.includes(day)
-      const caption = [
-        item.tag,
-        last ? tr('上次 ', 'Last ') + dateText(last) : tr('还没记过', 'Not yet'),
-      ]
-        .filter(Boolean)
-        .join(' · ')
-      const label = done ? tr('撤销今天', 'Undo today') : tr('记下今天', 'Log today')
-      const end = sorting
-        ? `<span class="order-actions">
-          <button class="square order-button" data-move="-1" aria-label="${tr('上移', 'Move up')} · ${escape(item.title)}">↑</button>
-          <button class="square order-button" data-move="1" aria-label="${tr('下移', 'Move down')} · ${escape(item.title)}">↓</button>
-        </span>`
-        : `<button data-mark="${escape(item.id)}" class="check square" aria-pressed="${done}" aria-label="${label} · ${escape(item.title)}">${done ? '✓' : '+'}</button>`
-      return `<nt-row ${sorting ? '' : 'clickable'} data-id="${escape(item.id)}" data-sort-id="${escape(item.id)}" class="${sorting ? 'sortable-row' : ''}">
-      ${sorting ? '<span class="drag-handle" aria-hidden="true">☷</span>' : ''}<span class="title">${escape(item.title)}</span>
-      <span slot="sub" class="sub">${escape(caption)}</span>
-      <div slot="end" class="end">
-        ${last ? `<nt-badge color="${done ? 'primary' : 'neutral'}">${since(last, day, zh())}</nt-badge>` : ''}
-        ${end}
-      </div></nt-row>`
-    })
+  const groups = grouped(visible, day)
+  const sections = groups
+    .map(
+      (group) =>
+        `<nt-card label="${groupLabel(group.name)}">${group.items
+          .map((item) => rowHtml(item, day, group.name))
+          .join('')}</nt-card>`,
+    )
     .join('')
-  const sortBar =
-    !tag && visible.length
-      ? `<div class="sort-bar">${sorting ? `<span class="sort-hint">${tr('长按事项拖动，也可以点箭头调整顺序', 'Long-press and drag, or use the arrows to reorder')}</span>` : ''}${button('reorder', sorting ? tr('完成排序', 'Done') : tr('调整顺序', 'Reorder'), 'tonal')}</div>`
-      : ''
-  const body = sorting
-    ? `<nt-card>${content}</nt-card>`
-    : listBody(content, tr('洗头、充电、浇花……先加一件常做的事', 'Add something you do now and then'))
-  app.innerHTML = `${tags().length ? `<div class="chips">${chips}</div>` : ''}${sortBar}${body}`
+  const hint = groups.some((group) => group.items.length > 1)
+    ? `<div class="hint drag-hint">${tr('长按事项拖动，可调整同一组内的顺序', 'Long-press and drag to reorder within a group')}</div>`
+    : ''
+  const body = visible.length
+    ? `${sections}<div class="add-wrap">${button('add', tr('添加', 'Add'))}</div>${hint}`
+    : listBody(
+        '',
+        items.length
+          ? tr('这一栏还没有', 'Nothing here yet')
+          : tr('洗头、充电、浇花……先加一件常做的事', 'Add something you do now and then'),
+      )
+  app.innerHTML = `${tags().length ? `<div class="chips">${chips}</div>` : ''}${body}`
   click('nt-chip', (el) => {
-    sorting = false
     tag = el.dataset.value
     list()
   })
   click('[data-id]', (el, e) => {
-    if (suppressClick) {
+    if (suppressClick && e.detail) {
       e.preventDefault()
       return
     }
-    if (!sorting) detail(el.dataset.id)
-  })
-  click('[data-move]', (el, e) => {
-    e.stopPropagation()
-    moveLocal(el.closest('[data-sort-id]').dataset.sortId, Number(el.dataset.move))
+    detail(el.dataset.id)
   })
   click('[data-mark]', (el, e) => {
     e.stopPropagation()
-    const item = visible.find((r) => r.id === el.dataset.mark)
+    const item = items.find((r) => r.id === el.dataset.mark)
     if (item) void mark(item, day, !item.dates.includes(day))
   })
   click('#add', () => edit())
-  click('#reorder', () => {
-    if (!sorting) {
-      sorting = true
-      list()
-      return
-    }
-    void finishSorting(visible.map((item) => item.id))
-  })
 }
 
 function calendar(item, day) {
@@ -338,13 +321,39 @@ function show(item) {
     last = item.dates[0],
     done = item.dates.includes(day)
   const { count, average } = stats(item)
+  const group = stateOf(item, day)
+  const peers = grouped(items.filter((r) => !tag || r.tag === tag), day)
+    .find((g) => g.name === group)?.items.map((r) => r.id) ?? []
+  const position = peers.indexOf(item.id)
+  const moveFocus = document.activeElement?.closest('[data-move]')?.dataset.move
+  const moves = position >= 0 && peers.length > 1
+    ? `<div class="actions" role="group" aria-label="${groupLabel(group)}">
+        <nt-button variant="tonal" data-move="-1" ${position === 0 ? 'disabled' : ''}>${tr('组内上移', 'Move up')}</nt-button>
+        <nt-button variant="tonal" data-move="1" ${position === peers.length - 1 ? 'disabled' : ''}>${tr('组内下移', 'Move down')}</nt-button>
+      </div>`
+    : ''
+  const hint = estimate(item, day)
+  const hintText = hint
+    ? `${dateText(hint.date)} · ${
+        hint.left > 0
+          ? tr(`大约还有 ${hint.left} 天`, `about ${hint.left} d away`)
+          : hint.left === 0
+            ? tr('大概就是今天', 'about today')
+            : tr(`大概已过 ${-hint.left} 天`, `about ${-hint.left} d past`)
+      }`
+    : ''
   const recent = item.dates
     .slice(0, 8)
-    .map(
-      (d) => `<nt-row>${dateText(d)}
-    <span slot="sub">${weekday(d)} · ${since(d, day, zh())}</span>
-    <button slot="end" class="square" data-remove="${d}" aria-label="${tr('撤销', 'Remove')} ${d}"><nt-icon name="x"></nt-icon></button></nt-row>`,
-    )
+    .map((d, index) => {
+      const older = item.dates[index + 1]
+      const gap = older ? daysBetween(older, d) : null
+      const sub = [weekday(d), since(d, day, zh()), gap ? tr(`间隔 ${gap} 天`, `${gap} d gap`) : '']
+        .filter(Boolean)
+        .join(' · ')
+      return `<nt-row>${dateText(d)}
+    <span slot="sub">${sub}</span>
+    <button slot="end" class="square" data-remove="${d}" aria-label="${tr('撤销', 'Remove')} ${d}"><nt-icon name="x"></nt-icon></button></nt-row>`
+    })
     .join('')
   app.innerHTML = `<div class="big"><span class="muted">${tr('上次', 'Last')}</span><strong>${since(last, day, zh())}</strong></div>
     <div class="stack">
@@ -357,11 +366,33 @@ function show(item) {
       ${row(tr('最近一次', 'Last'), last ? dateText(last) + ' · ' + weekday(last) : '—')}
       ${row(tr('一共', 'Total'), count + tr(' 次', ''))}
       ${average !== null ? row(tr('平均间隔', 'Average interval'), average + tr(' 天', ' d')) : ''}
+      ${hintText ? `<nt-row><span class="forecast">
+        <span class="label">${tr('按平均间隔预测', 'Average interval forecast')}</span>
+        <span>${escape(hintText)}</span>
+      </span></nt-row>` : ''}
+      ${row(tr('置顶', 'Pin to top'), `<nt-switch id="pin"${item.pinned ? ' checked' : ''}></nt-switch>`)}
     </nt-card>
     ${calendar(item, day)}
     ${recent ? `<nt-card label="${tr('最近记的', 'Recent')}">${recent}</nt-card>` : ''}
-    ${editActions()}`
+    ${moves}${editActions()}`
+  click('[data-move]', (el) => {
+    if (!el.hasAttribute('disabled')) void persistOrder(peers, position, position + Number(el.dataset.move))
+  })
+  if (moveFocus) {
+    const target = find(`[data-move="${moveFocus}"]:not([disabled])`) ?? find('[data-move]:not([disabled])')
+    target?.focus({ preventScroll: true })
+  }
   click('#mark', () => mark(item, day, !done))
+  listen('#pin', 'change', (el) => {
+    const wanted = el.checked ?? !item.pinned
+    void commit(
+      () => setPinned(item.id, wanted),
+      async () => {
+        await changed()
+        await nt.ui.toast(wanted ? tr('已置顶', 'Pinned') : tr('已取消置顶', 'Unpinned'))
+      },
+    )
+  })
   click('#backfill', async () => {
     const date = await nt.ui.pickDate()
     if (date && screen.id === item.id) await mark(item, date, true)

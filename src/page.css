@@ -77,6 +77,14 @@ nt-chip {
   text-align: end;
   white-space: normal;
 }
+.forecast {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .field,
 .stack {
   display: flex;
@@ -109,21 +117,10 @@ nt-chip {
   width: 168px;
   min-height: 48px;
 }
-.sort-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-inline: var(--edge);
-}
-.sort-hint {
-  color: var(--nt-text-variant);
-  font-size: 0.86em;
-  line-height: 1.4;
-}
 .sortable-row {
   touch-action: pan-y;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 .sortable-row.is-dragging {
   opacity: 0.28;
@@ -133,35 +130,16 @@ nt-chip {
   outline-offset: -2px;
   background: var(--nt-primary-container);
 }
-.drag-handle {
-  flex: none;
-  margin-inline-end: 8px;
-  color: var(--nt-text-variant);
-  font-size: 1.35em;
-  line-height: 1;
+.sortable-row.drop-after {
+  background: var(--nt-primary-container);
+  box-shadow: inset 0 -3px 0 var(--nt-primary);
 }
-.order-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.order-button {
-  color: var(--nt-primary);
-  font-size: 1.2em;
+.drag-hint {
+  text-align: center;
 }
 html.tick-dragging,
 html.tick-dragging body {
   overscroll-behavior: none;
-}
-.tick-drag-ghost {
-  position: fixed;
-  z-index: 10000;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  opacity: 0.96;
-  box-shadow: var(--nt-shadow, none);
-  transform-origin: 0 0;
 }
 .big {
   display: flex;

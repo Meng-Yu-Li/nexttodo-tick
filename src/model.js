@@ -1,16 +1,18 @@
-import { daysBetween, plain, readAll, today, tr, validDate } from './common.js'
+import { addDays, daysBetween, plain, readAll, today, tr, validDate } from './common.js'
 
 export const cardName = { zh: '记一记', en: 'Tick', page: 'tick' }
 export function normalize(item, id) {
   if (!item || typeof item.title !== 'string' || !id) return null
   const dates = Array.isArray(item.dates) ? item.dates.filter(validDate) : []
-  const { order: rawOrder, ...rest } = item
+  const { order: rawOrder, pinned: rawPinned, ...rest } = item
   const order = Number.isFinite(rawOrder) ? Math.max(0, Math.floor(rawOrder)) : undefined
+  const pinned = rawPinned === true ? true : undefined
   return {
     ...rest,
     id,
     dates: [...new Set(dates)].sort().reverse(),
     ...(order === undefined ? {} : { order }),
+    ...(pinned ? { pinned: true } : {}),
   }
 }
 export const readItems = () => readAll('t:', normalize)
@@ -53,6 +55,40 @@ export function since(date, day, cn) {
   return cn ? `${n} 天前` : `${n} d ago`
 }
 
+/** 按已有的平均间隔给个参考日期，只做提示，不算到期。 */
+export function estimate(item, day) {
+  const { average } = stats(item)
+  const last = item.dates[0]
+  if (average === null || !last) return null
+  const date = addDays(last, Math.max(1, Math.round(average)))
+  return { date, left: daysBetween(day, date) }
+}
+
+export function stateOf(item, day) {
+  if (item.pinned) return 'pinned'
+  if (item.dates.includes(day)) return 'done'
+  return 'log'
+}
+
+export const GROUPS = ['pinned', 'log', 'done']
+
+/** 首页分组：已置顶 / 仅记录 / 已完成，组内沿用自定义顺序，没有自定义顺序时按最近记录。 */
+export function grouped(items, day) {
+  const buckets = Object.fromEntries(GROUPS.map((name) => [name, []]))
+  for (const item of ordered(items)) buckets[stateOf(item, day)].push(item)
+  return GROUPS.map((name) => ({ name, items: buckets[name] })).filter((group) => group.items.length)
+}
+
+export async function setPinned(id, pinned) {
+  const item = await get(id)
+  if (!item) return false
+  if (Boolean(item.pinned) === pinned) return false
+  if (pinned) item.pinned = true
+  else delete item.pinned
+  await nt.storage.set('t:' + id, plain(item))
+  return true
+}
+
 export async function saveItem(draft, initial) {
   const latest = initial ? await get(initial.id) : { ...draft, dates: [] }
   if (!latest)
@@ -70,12 +106,22 @@ export async function saveItem(draft, initial) {
   await nt.storage.set('t:' + draft.id, plain(latest))
 }
 
-export async function reorderItems(ids) {
-  const current = await readItems()
-  const byId = new Map(current.map((item) => [item.id, item]))
-  const requested = [...new Set(ids)].map((id) => byId.get(id)).filter(Boolean)
-  const requestedIds = new Set(requested.map((item) => item.id))
-  const sequence = [...requested, ...ordered(current).filter((item) => !requestedIds.has(item.id))]
+// Only exchange the slots occupied by this visible group. Other groups and
+// filtered-out tags can be interleaved with it in the widget's global order.
+export async function reorderItems(ids, from, to, tag = '') {
+  if (from === to || !ids[from] || !ids[to]) return false
+  const current = ordered(await readItems())
+  const day = today()
+  const first = current.find((item) => item.id === ids[from])
+  if (!first) return false
+  const group = stateOf(first, day)
+  const visible = current.filter((item) => (!tag || item.tag === tag) && stateOf(item, day) === group)
+  if (visible.length !== ids.length || visible.some((item, i) => item.id !== ids[i])) return false
+  const slots = new Set(ids)
+  const [moved] = visible.splice(from, 1)
+  visible.splice(to, 0, moved)
+  let next = 0
+  const sequence = current.map((item) => (slots.has(item.id) ? visible[next++] : item))
   let changed = false
   for (const [order, item] of sequence.entries()) {
     if (item.order === order) continue
@@ -135,8 +181,9 @@ export function summary(items, day, cn) {
     caption: since(item.dates[0], day, cn),
   }))
   const count = rows.filter((r) => r.done).length
-  // Quick actions stay near the top, starting with the longest gaps.
-  const pending = rows.filter((r) => !r.done).reverse()
+  // Prefer the longest gaps until the user sets an explicit order.
+  const pending = rows.filter((r) => !r.done)
+  if (!items.some((item) => Number.isFinite(item.order))) pending.reverse()
   return {
     value: `${count}/${rows.length}`,
     label: cn ? '今天已记' : 'Logged today',
